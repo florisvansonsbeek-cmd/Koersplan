@@ -75,11 +75,23 @@
       <div class="ov-grid">
         <div class="ov-main">
           <div class="sec-head">
-            <h2 class="sec-title">Afvinken</h2>
+            <div class="sec-row"><h2 class="sec-title">Afvinken</h2><button class="link-btn" id="ov-bijz-jump" type="button">Iets bijzonders noteren</button></div>
             <p class="hint">Tik een vakje aan voor elke keer dat je het deed. Meer gedaan dan gepland? Zodra je plan vol is, verschijnt een <span class="kbd-plus">+</span> voor extra keren. Die tellen mee voor je opbouw; je weekscore blijft per doel maximaal 100%.</p>
           </div>
           <div class="past-note" id="ov-past" role="status" hidden></div>
           <div class="ov-list" id="ov-list"></div>
+          <section class="panel bijz" id="ov-bijz" aria-labelledby="ov-bijz-h">
+            <h2 class="label" id="ov-bijz-h">Bijzonder deze week</h2>
+            <ul class="bijz-list" id="ov-bijz-list"></ul>
+            <form class="bijz-add" id="ov-bijz-form">
+              <label class="sr" for="ov-bijz-in">Wat deed je bijzonder?</label>
+              <input id="ov-bijz-in" type="text" maxlength="200" autocomplete="off" placeholder="Bijv. een dossier afgerond of 10 km gelopen">
+              <label class="sr" for="ov-bijz-gb">Gebied</label>
+              <select id="ov-bijz-gb"></select>
+              <button class="btn primary sm" type="submit">Toevoegen</button>
+            </form>
+            <p class="hint" id="ov-bijz-foot">Iets afgerond, geleerd of voor het eerst gedaan, naast je vaste acties? Zet het hier. Op Jaar zie je alles terug.</p>
+          </section>
           <div class="panel reflect">
             <label for="ov-reflect" class="label">Weekreflectie</label>
             <textarea id="ov-reflect" rows="3" placeholder="Wat ging goed? Wat stuur je volgende week bij?"></textarea>
@@ -129,7 +141,7 @@
         <aside class="col-side">
           <section class="panel spar" id="spar" aria-labelledby="spar-title">
             <div class="panel-head"><h2 id="spar-title">Sparren over je toekomst</h2></div>
-            <p class="hint">Claude ziet je toekomst, je doelen, weekscores, reflecties, logboek en je handelsplan. Voorstellen voor wijzigingen pas je zelf toe.</p>
+            <p class="hint">Claude ziet je toekomst, je doelen, weekscores, reflecties, wat je bijzonder deed, je logboek en je handelsplan. Voorstellen voor wijzigingen pas je zelf toe.</p>
             <div class="spar-sugs" id="spar-sugs"></div>
             <div class="spar-log" id="spar-log" aria-live="polite"></div>
             <form class="spar-form" id="spar-form">
@@ -225,6 +237,7 @@
               <span><i class="sw" style="background:var(--q3)"></i>60–79</span>
               <span><i class="sw" style="background:var(--q4)"></i>80–100</span>
               <span><i class="sw" style="background:var(--none)"></i>niet ingevuld</span>
+              <span><i class="bz-dot"></i>iets bijzonders</span>
             </div>
           </div>
           <div class="ygrid" id="y-grid"></div>
@@ -244,6 +257,11 @@
           <div class="panel-head"><h2 id="yp-title">Per doel: uitvoering en opbouw</h2></div>
           <p class="hint" style="margin:-6px 0 14px">De balk is je uitvoering over de laatste 4 afgeronde weken (maximaal 100% per week). Opbouw is de trend in hoe vaak je het deed over je laatste weken, extra keren meegeteld.</p>
           <div class="pg" id="y-goals"></div>
+        </section>
+        <section class="panel" aria-labelledby="yb-title">
+          <div class="panel-head"><h2 id="yb-title">Wat je bijzonder deed</h2><span class="yb-count" id="yb-count"></span></div>
+          <div class="yb-filter" id="yb-filter" role="group" aria-label="Toon per gebied" hidden></div>
+          <div class="yb" id="y-bijz"></div>
         </section>
         <div class="two-col">
           <section class="panel" aria-labelledby="ys-title">
