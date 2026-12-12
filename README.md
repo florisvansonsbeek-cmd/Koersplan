@@ -2,10 +2,10 @@
 
 Persoonlijk dashboard om te zien of je op koers ligt met je toekomst:
 
-- **Overzicht**: bovenaan in drie regels je toekomst: waar je naartoe werkt, in welke fase je zit en je volgende stap. Daaronder je weekscore (hoeveel van je geplande acties je hebt afgevinkt, gemiddeld over je doelen) en afvinken per doel. Bij elk doel zie je in één oogopslag waarom je het doet, waar het naartoe gaat en hoe lang je nog hebt, de volgende mijlpaal, en per actie een minigrafiek van je laatste weken met of je opbouwt. Deed je meer dan gepland, dan tik je op **+** voor een extra keer. Rechts staat wat eraan komt (tussendoelen, mijlpalen en streefdata) en je handelsplan in het kort.
+- **Overzicht**: bovenaan in drie regels je toekomst: waar je naartoe werkt, in welke fase je zit en je volgende stap. Daaronder je weekscore (hoeveel van je geplande acties je hebt afgevinkt, gemiddeld over je doelen) en afvinken per doel. Bij elk doel zie je in één oogopslag waarom je het doet, waar het naartoe gaat en hoe lang je nog hebt, de volgende mijlpaal, en per actie een minigrafiek van je laatste weken met of je opbouwt. Deed je meer dan gepland, dan tik je op **+** voor een extra keer. Onder je doelen noteer je wat je die week **bijzonder** deed of bereikte, naast je vaste acties, eventueel met een gebied uit je toekomst; daaronder je weekreflectie. Rechts staat wat eraan komt (tussendoelen, mijlpalen en streefdata) en je handelsplan in het kort.
 - **Doelen**: bovenaan je toekomst in één zin, met daaronder waarom je dat wilt en hoe je het bereikt. Dan je toekomst per gebied (zoals werk, geld, wonen, gezondheid en wat je naast je werk doet): hoe het eruitziet, hoe je er komt en je volgende stap. Daarna hoe je nu je geld verdient en hoe later, en het pad in fasen: kies een fase voor de tussendoelen, die je afvinkt. Dan je doelen voor dit jaar: je koers als tijdlijn van nu tot je verste streefdatum, en je doelen als rustige lijst: per doel de streefdatum, de volgende mijlpaal en je uitvoering over de laatste 4 weken. Open een doel voor je waarom, het resultaat, je wekelijkse acties met hun opbouw en je mijlpalen. Daarnaast een logboek en sparren met Claude.
 - **Beleggen**: je handelsplan uit [Handelsplan](#koppeling-met-handelsplan) (regime, wat je per positie doet en bij welke niveaus, signalen, komende momenten, scenario's, spelregels en marktcijfers), plus je eigen portfolio, inleg per maand en een marktlogboek. Geen koop- of verkoopadvies.
-- **Jaar**: jaaragenda met een score per week, het verloop, en per doel je uitvoering en opbouw.
+- **Jaar**: jaaragenda met een score per week (een stip als je iets bijzonders noteerde), het verloop, per doel je uitvoering en opbouw, en alles wat je bijzonder deed, per week en te filteren op gebied.
 
 ## Extra keren en opbouw
 
@@ -76,7 +76,7 @@ Bij de volgende start zet de app deze inhoud in `instellingen`; de vorige komt a
 | Tabel | Inhoud |
 |---|---|
 | `doelen` | je doelen, met waarom in één zin, streefdatum, wekelijkse acties (eventueel met eenheid) en mijlpalen (eventueel met datum) |
-| `weken` | per week per actie hoe vaak je het deed (ook boven je plan), de hoeveelheid bij acties met een eenheid, en je weekreflectie |
+| `weken` | per week per actie hoe vaak je het deed (ook boven je plan), de hoeveelheid bij acties met een eenheid, je weekreflectie en wat je bijzonder deed (`bijzonder`) |
 | `notities` | logboek en marktlogboek |
 | `invest` | portfolio, waardeverloop, inleg per maand en je maximum per positie |
 | `instellingen` | je naam en de startweek van je jaar (`algemeen`) en je toekomst (`visie`) |

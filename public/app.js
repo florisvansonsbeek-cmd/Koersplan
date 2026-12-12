@@ -174,7 +174,7 @@
     db: null, user: null, owner: null, sparOn: false,
     status: "loading",
     settings: {}, goals: {}, weeks: {}, notes: [], invest: {}, hp: {}, hpCfg: {},
-    visie: null, visieDraft: null, visieFase: null,
+    visie: null, visieDraft: null, visieFase: null, bijzFilter: "",
     dirty: new Set(), deleted: new Set(),
     loaded: { doelen: false, weken: false, notities: false, invest: false, instellingen: false, handelsplan: false },
     view: "overzicht", selMon: null,
@@ -279,10 +279,11 @@
   function weekScore(mon) {
     var st = weekState(mon);
     if (st === "future") return { state: st, score: null, per: {}, tracked: false };
-    var doc = S.weeks[weekKey(mon)];
-    if (st === "past" && !doc) return { state: st, score: null, per: {}, tracked: false };
+    // Bijgehouden is een week pas als je er iets in afvinkte: alleen een reflectie of iets bijzonders telt niet als 0%.
+    var doc = S.weeks[weekKey(mon)], has = !!(doc && doc.items);
+    if (st === "past" && !has) return { state: st, score: null, per: {}, tracked: false };
     var r = scoreItems(itemsFor(mon));
-    return { state: st, score: r.score, per: r.per, tracked: !!doc };
+    return { state: st, score: r.score, per: r.per, tracked: has };
   }
   function band(v) {
     if (v == null) return null;
@@ -328,14 +329,14 @@
   function weekItem(mon, aid) {
     var st = weekState(mon), doc = S.weeks[weekKey(mon)];
     if (st === "future") return { state: st, tracked: false, it: null };
-    if (st === "current") return { state: st, tracked: !!doc, it: itemsFor(mon)[aid] || null };
+    if (st === "current") return { state: st, tracked: !!(doc && doc.items), it: itemsFor(mon)[aid] || null };
     if (!doc || !doc.items) return { state: st, tracked: false, it: null };
     return { state: st, tracked: !!doc.items[aid], it: doc.items[aid] || null };
   }
   // De eerste week die je bijhield (of de start van je jaar): weken daarvoor bestonden nog niet in Koersplan.
   function trackStart() {
     var m = yearStart().getTime();
-    Object.keys(S.weeks).forEach(function (k) { var d = parseYmd(S.weeks[k] && S.weeks[k].maandag); if (d) m = Math.min(m, mondayOf(d).getTime()); });
+    Object.keys(S.weeks).forEach(function (k) { var w = S.weeks[k], d = w && w.items ? parseYmd(w.maandag) : null; if (d) m = Math.min(m, mondayOf(d).getTime()); });
     return m;
   }
   // De eerste week waarin deze actie voorkomt. Daarvoor bestond de actie nog niet: geen 'niet ingevuld'.
@@ -521,7 +522,7 @@
         chipBox.append(chip(b.k, b.t));
         note = score >= 99.5 ? "Alles van deze week staat afgevinkt." : "Bij dit tempo eindig je rond " + Math.round(proj) + "%.";
       }
-    } else if (!doc) { chipBox.append(chip("neutral", "Niet ingevuld")); note = "Deze week is niet bijgehouden. Vink alsnog af wat je die week deed."; }
+    } else if (!doc || !doc.items) { chipBox.append(chip("neutral", "Niet ingevuld")); note = "Deze week is niet bijgehouden. Vink alsnog af wat je die week deed."; }
     else { var b2 = band(score); chipBox.append(chip(b2.k, b2.t)); note = "Afgesloten week."; }
     $("#ov-score").textContent = score == null ? "–" : String(Math.round(score));
     $("#ov-note").textContent = note;
@@ -537,6 +538,7 @@
 
     setRuler(score, st === "current" && score != null ? paceNow() : null);
     renderOvList(mon, items, r.per);
+    renderOvBijz(mon, st);
     var ta = $("#ov-reflect");
     if (document.activeElement !== ta) ta.value = (doc && doc.reflectie) || "";
     ta.disabled = !canWrite();
@@ -720,20 +722,105 @@
     if (unit) it.eenheid = unit;
     saveWeekItems(mon, items, 700);
   }
-  function saveWeekItems(mon, items, delay) {
+  // Een week is één document: je vinkjes, je reflectie en wat je bijzonder deed. Het wordt in zijn geheel
+  // geschreven, dus neemt elke wijziging de rest mee van wat er al stond.
+  function writeWeek(mon, patch, delay) {
     var key = weekKey(mon), prev = S.weeks[key] || {};
-    var doc = { maandag: ymd(mon), items: items, reflectie: prev.reflectie || "", bijgewerkt: clockNow().toISOString() };
+    var doc = Object.assign({}, prev, {
+      maandag: ymd(mon),
+      reflectie: patch.reflectie != null ? patch.reflectie : prev.reflectie || "",
+      bijgewerkt: clockNow().toISOString(),
+    });
+    // Vinkjes alleen als je ze zet of ze er al waren. Een reflectie of iets bijzonders maakt van een week die je
+    // niet bijhield dus geen week van 0%.
+    if (patch.items) doc.items = patch.items;
+    if (patch.bijzonder) { if (patch.bijzonder.length) doc.bijzonder = patch.bijzonder; else delete doc.bijzonder; }
     S.weeks[key] = doc;
     queueWrite("weken/" + key, doc, delay);
   }
+  function saveWeekItems(mon, items, delay) { writeWeek(mon, { items: items }, delay); }
   var reflTimer;
   function saveReflection(mon, val) {
     if (!canWrite()) return;
-    var key = weekKey(mon);
-    var doc = { maandag: ymd(mon), items: clone(itemsFor(mon)), reflectie: String(val).slice(0, 4000), bijgewerkt: clockNow().toISOString() };
-    S.weeks[key] = doc;
-    queueWrite("weken/" + key, doc, 0);
+    writeWeek(mon, { reflectie: String(val).slice(0, 4000) }, 0);
     $("#ov-reflect-state").textContent = "Opgeslagen";
+  }
+
+  /* ---------- Bijzonder deze week ---------- */
+  // Per week een lijstje van wat je bijzonder deed of bereikte, naast je vaste acties. Staat in weken/<week>.bijzonder
+  // als [{id, tekst, gebied, op}], met optioneel een gebied uit je toekomst. Op Jaar zie je alles terug.
+  function bijzOf(mon) {
+    var d = S.weeks[weekKey(mon)];
+    return (d && Array.isArray(d.bijzonder) ? d.bijzonder : []).filter(function (x) { return x && x.id && String(x.tekst || "").trim(); });
+  }
+  function refreshOvBijz() { var mon = S.selMon || thisMonday(); renderOvBijz(mon, weekState(mon)); }
+  function renderOvBijz(mon, st) {
+    var list = $("#ov-bijz-list"); if (!list) return;
+    var cur = st === "current";
+    $("#ov-bijz-h").textContent = cur ? "Bijzonder deze week" : "Bijzonder in week " + isoWeek(mon).week;
+    var form = $("#ov-bijz-form"), sel = $("#ov-bijz-gb"), writable = canWrite();
+    form.hidden = !writable;
+    $("#ov-bijz-foot").hidden = !writable;
+    $("#ov-bijz-jump").hidden = !writable;
+    // Je gebieden uit je toekomst als keuze; zonder gebieden geen keuzelijst.
+    var v = vis(), gs = v ? gebiedenOf(v) : [], keep = sel.value;
+    sel.replaceChildren();
+    appendKids(sel, [h("option", { value: "", text: "Geen gebied" }), gs.map(function (g) { return h("option", { value: g.id, text: g.naam }); })]);
+    sel.value = gs.some(function (g) { return g.id === keep; }) ? keep : "";
+    sel.hidden = !gs.length;
+    // Niet opnieuw opbouwen terwijl je een regel aanpast.
+    var ae = document.activeElement;
+    if (ae && ae.classList && ae.classList.contains("bijz-edit") && list.contains(ae)) return;
+    var xs = bijzOf(mon);
+    $("#ov-bijz-form").classList.toggle("zonder", !gs.length);
+    list.classList.toggle("met-tags", !!v && xs.some(function (x) { return gebiedNaam(v, x.gebied); }));
+    list.replaceChildren();
+    if (!xs.length) { list.append(h("li", { class: "bijz-leeg", text: cur ? "Nog niets genoteerd deze week." : "Niets genoteerd voor die week." })); return; }
+    xs.forEach(function (x) {
+      var gn = v ? gebiedNaam(v, x.gebied) : "";
+      list.append(h("li", { "data-id": x.id },
+        h("span", { class: "td-tag bijz-tag", text: gn }),
+        writable ? h("button", { type: "button", class: "bijz-t", title: "Klik om aan te passen", "aria-label": x.tekst + ". Aanpassen", text: x.tekst, onclick: function (e) { editBijz(mon, x.id, e.currentTarget); } })
+          : h("span", { class: "bijz-t", text: x.tekst }),
+        writable ? delBtn(function () { delBijz(mon, x.id); }, "Verwijder: " + cut(x.tekst, 50), true) : null));
+    });
+  }
+  function bijzChanged() { renderOverview(); if (S.view === "jaar") renderYear(); }
+  function addBijz(mon, tekst, gebied) {
+    if (!canWrite()) return false;
+    tekst = String(tekst || "").trim().slice(0, 200);
+    if (!tekst) return false;
+    var o = { id: rid("b"), tekst: tekst, op: clockNow().toISOString() };
+    if (gebied) o.gebied = gebied;
+    writeWeek(mon, { bijzonder: clone(bijzOf(mon)).concat([o]).slice(-50) }, 0);
+    bijzChanged();
+    return true;
+  }
+  function delBijz(mon, id) {
+    if (!canWrite()) return;
+    writeWeek(mon, { bijzonder: clone(bijzOf(mon)).filter(function (x) { return x.id !== id; }) }, 0);
+    bijzChanged();
+    var inp = $("#ov-bijz-in"); if (inp && !$("#ov-bijz-form").hidden) inp.focus({ preventScroll: true });
+  }
+  // Klik op een regel om hem aan te passen: Enter of ergens anders klikken bewaart, Escape laat hem zoals hij was.
+  function editBijz(mon, id, btn) {
+    var x = bijzOf(mon).filter(function (y) { return y.id === id; })[0]; if (!x) return;
+    var inp = h("input", { type: "text", class: "bijz-edit", maxlength: 200, value: x.tekst, "aria-label": "Pas aan wat je bijzonder deed" });
+    btn.replaceWith(inp); inp.focus(); inp.select();
+    var klaar = false;
+    function done(save, terug) {
+      if (klaar) return; klaar = true;
+      var t = inp.value.trim().slice(0, 200);
+      inp.replaceWith(h("span", { class: "bijz-t", text: x.tekst }));
+      if (save && t && t !== x.tekst) writeWeek(mon, { bijzonder: clone(bijzOf(mon)).map(function (y) { if (y.id === id) y.tekst = t; return y; }) }, 0);
+      bijzChanged();
+      if (terug) { var b = document.querySelector('#ov-bijz-list li[data-id="' + id + '"] .bijz-t'); if (b) b.focus(); }
+    }
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); done(true, true); }
+      else if (e.key === "Escape") { e.preventDefault(); done(false, true); }
+    });
+    inp.addEventListener("blur", function () { done(true, false); });
   }
 
   /* ================= Je toekomst: wie je wordt, waarom, hoe je er komt, per gebied en het pad ================= */
@@ -1666,6 +1753,7 @@
       "Baseer je op de gegevens hieronder. Zeg eerlijk als iets onrealistisch is, als hij te veel tegelijk wil, of als een doel niet meetbaar is.",
       "Hij wil progressief opbouwen (progressive overload): geleidelijk meer doen. Extra keren boven zijn plan tellen niet mee in de weekscore (die is per doel maximaal 100%) maar wel in zijn opbouw. Help hem met kleine stappen: één keer per week erbij als hij de lat een paar weken haalt of overschrijdt, en bij hoeveelheden (km, minuten) ongeveer 10% per week. Koppel wat hij elke week doet aan waarom hij het doet en aan zijn streefdata.",
       "Hij heeft een toekomstvisie: wie hij over een paar jaar is, waarom hij dat wil, hoe hij er komt, hoe zijn leven er per gebied uitziet (zoals werk, geld en wonen), hoe hij nu en later zijn geld verdient, en een pad in fasen met tussendoelen per gebied. Verbind je adviezen daaraan: helpt dit hem bij de volgende stap in zijn huidige fase, en past het bij zijn redenen? Wijs het eerlijk aan als zijn doelen of acties niet bij die visie passen, of als een gebied achterblijft.",
+      "Per week noteert hij wat hij bijzonder deed of bereikte, naast zijn vaste acties. Gebruik dat als bewijs van vooruitgang en benoem het concreet als hij vraagt hoe het gaat.",
       "Over beleggen: zijn handelsplan komt uit zijn eigen Handelsplan-site en staat hieronder samengevat. Help hem consequent volgens zijn eigen plan, niveaus en spelregels te handelen. Geef geen persoonlijk koop- of verkoopadvies en geen koersvoorspellingen. De marktcijfers zijn momentopnames met een datum, geen live koersen; zeg dat als hij ernaar vraagt.",
       S.toolsOk
         ? "Als een concrete wijziging helpt (een doel scherper formuleren, een wekelijkse actie aanpassen, een nieuw doel, of iets vastleggen in het logboek), stel die dan voor met de tools, hooguit drie per antwoord. Hij beslist zelf of hij ze toepast. Noem in je tekst kort wat je voorstelt. Gebruik de doel_id's en actie_id's uit de gegevens."
@@ -1739,6 +1827,11 @@
     });
     var refl = recent.map(function (mon) { return { w: isoWeek(mon).week, t: String(((S.weeks[weekKey(mon)] || {}).reflectie) || "").trim() }; }).filter(function (x) { return x.t; }).slice(-4);
     if (refl.length) { L.push("", "WEEKREFLECTIES:"); refl.forEach(function (r) { L.push("- week " + r.w + ": " + cut(r.t, 400)); }); }
+    var vb = vis(), bz = recent.map(function (mon) { return { w: isoWeek(mon).week, xs: bijzOf(mon) }; }).filter(function (x) { return x.xs.length; });
+    if (bz.length) {
+      L.push("", "BIJZONDER GEDAAN (wat hij per week naast zijn vaste acties deed of bereikte):");
+      bz.forEach(function (b) { L.push("- week " + b.w + ": " + b.xs.map(function (x) { var gn = vb ? gebiedNaam(vb, x.gebied) : ""; return (gn ? "(" + gn + ") " : "") + cut(x.tekst, 200); }).join("; ")); });
+    }
     var notes = S.notes.filter(function (n) { return n.soort !== "markt"; }).slice(0, 12);
     if (notes.length) {
       L.push("", "LOGBOEK (nieuwste eerst):");
@@ -2513,8 +2606,51 @@
     else {
       rows.push(tipRow("kb", "var(--s1)", d.score == null ? "–" : pct(d.score), d.state === "current" ? "weekscore, lopend" : d.score == null ? "niet ingevuld" : "weekscore"));
       if (d.avg != null) rows.push(tipRow("k", "var(--s2)", pct(d.avg), "gemiddelde 4 weken"));
+      var nb = bijzOf(d.mon).length;
+      if (nb) rows.push(h("div", { class: "tip-sub", text: bijzTel(nb) }));
     }
     return rows;
+  }
+  function bijzTel(n) { return n === 1 ? "1 ding bijzonder" : n + " dingen bijzonder"; }
+  // Jaar: alles wat je bijzonder deed, nieuwste week eerst, te filteren op gebied. Een week aanklikken opent hem op Overzicht.
+  function renderYearBijz() {
+    var box = $("#y-bijz"); if (!box) return;
+    var v = vis(), weeks = [];
+    Object.keys(S.weeks).forEach(function (k) {
+      var d = S.weeks[k], mon = d && parseYmd(d.maandag);
+      if (!mon) return;
+      var xs = bijzOf(mon);
+      if (xs.length) weeks.push({ mon: mon, xs: xs });
+    });
+    weeks.sort(function (a, b) { return b.mon - a.mon; });
+    var n = weeks.reduce(function (t, w) { return t + w.xs.length; }, 0);
+    $("#yb-count").textContent = n ? (n === 1 ? "1 ding" : n + " dingen") + " in " + (weeks.length === 1 ? "1 week" : weeks.length + " weken") : "";
+    // Filter op gebied, alleen als je in meer dan één gebied iets noteerde.
+    var used = [];
+    weeks.forEach(function (w) { w.xs.forEach(function (x) { var gn = v && gebiedNaam(v, x.gebied); if (gn && used.indexOf(x.gebied) < 0) used.push(x.gebied); }); });
+    var gs = v ? gebiedenOf(v).filter(function (g) { return used.indexOf(g.id) >= 0; }) : [];
+    if (S.bijzFilter && used.indexOf(S.bijzFilter) < 0) S.bijzFilter = "";
+    var fb = $("#yb-filter"); fb.replaceChildren(); fb.hidden = gs.length < 2;
+    if (gs.length >= 2) [{ id: "", naam: "Alles" }].concat(gs).forEach(function (g) {
+      fb.append(h("button", { type: "button", class: "yb-chip", "aria-pressed": (S.bijzFilter || "") === g.id ? "true" : "false", text: g.naam,
+        onclick: function () { S.bijzFilter = g.id; renderYearBijz(); var b = $('#yb-filter [aria-pressed="true"]'); if (b) b.focus(); } }));
+    });
+    box.replaceChildren();
+    box.classList.toggle("met-tags", used.length > 0);
+    if (!weeks.length) { box.append(h("p", { class: "hint", text: "Nog niets genoteerd. Zet op Overzicht bij je week wat je bijzonder deed; hier zie je het allemaal terug." })); return; }
+    var thisYear = clockNow().getFullYear();
+    weeks.forEach(function (w) {
+      var xs = S.bijzFilter ? w.xs.filter(function (x) { return x.gebied === S.bijzFilter; }) : w.xs;
+      if (!xs.length) return;
+      var wk = isoWeek(w.mon).week, sun = addDays(w.mon, 6), cur = weekState(w.mon) === "current";
+      box.append(h("section", { class: "yb-week", "aria-label": "Week " + wk },
+        h("button", { type: "button", class: "yb-wk", text: "Week " + wk + (cur ? " (deze week)" : "") + ", " + rangeLabel(w.mon) + (sun.getFullYear() !== thisYear ? " " + sun.getFullYear() : ""),
+          onclick: function () { S.selMon = cur ? null : w.mon; location.hash = "#overzicht"; } }),
+        h("ul", { class: "yb-list" }, xs.map(function (x) {
+          var gn = v ? gebiedNaam(v, x.gebied) : "";
+          return h("li", null, h("span", { class: "td-tag", text: gn }), h("span", { class: "yb-t", text: x.tekst }));
+        }))));
+    });
   }
   function yearSeries() {
     var data = yearWeeks().map(function (mon, i) { var r = weekScore(mon); r.mon = mon; r.i = i; return r; });
@@ -2654,7 +2790,9 @@
         var cls = "ycell", wk = isoWeek(d.mon).week;
         if (d.state === "future") cls += " fut"; else if (d.score == null) cls += " none"; else cls += " b" + bin(d.score);
         if (d.state === "current") cls += " cur";
-        var label = "Week " + wk + ", " + rangeLabel(d.mon) + ": " + (d.state === "future" ? "nog te gaan" : d.score == null ? "niet ingevuld" : pct(d.score) + (d.state === "current" ? ", lopend" : ""));
+        var nb = d.state === "future" ? 0 : bijzOf(d.mon).length;
+        if (nb) cls += " bijz";
+        var label = "Week " + wk + ", " + rangeLabel(d.mon) + ": " + (d.state === "future" ? "nog te gaan" : d.score == null ? "niet ingevuld" : pct(d.score) + (d.state === "current" ? ", lopend" : "")) + (nb ? ", " + bijzTel(nb) : "");
         var cell = h("button", { type: "button", class: cls, "aria-label": label, disabled: d.state === "future" },
           h("span", { class: "yw", text: "wk " + wk }), h("span", { class: "yv", text: d.state === "future" ? "" : d.score == null ? "–" : Math.round(d.score) + "%" }));
         if (d.state !== "future") {
@@ -2673,6 +2811,7 @@
     });
 
     renderYearChart(data);
+    renderYearBijz();
 
     var shown = data.filter(function (d) { return d.state !== "future"; });
     var tb = $("#y-table"); tb.replaceChildren();
@@ -2766,7 +2905,8 @@
     S.db.doc("instellingen/visie").onSnapshot(function (d) {
       if (!S.dirty.has("instellingen/visie")) S.visie = d.exists ? clone(d.data()) || null : null;
       if (!S.loaded.instellingen) return;
-      renderVisie(); renderOvVisie(); renderOvKoers();
+      renderVisie(); renderOvVisie(); renderOvKoers(); refreshOvBijz();
+      if (S.view === "jaar") renderYear();
     }, err);
   }
 
@@ -2778,6 +2918,18 @@
       var mon = S.selMon || thisMonday(), val = e.target.value;
       $("#ov-reflect-state").textContent = "Bezig met opslaan…";
       clearTimeout(reflTimer); reflTimer = setTimeout(function () { saveReflection(mon, val); }, 800);
+    });
+    // Vanaf de kop van Afvinken in één tik naar het lijstje, met de cursor in het veld.
+    $("#ov-bijz-jump").addEventListener("click", function () {
+      var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      $("#ov-bijz").scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+      $("#ov-bijz-in").focus({ preventScroll: true });
+    });
+    $("#ov-bijz-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var inp = $("#ov-bijz-in"), sel = $("#ov-bijz-gb");
+      if (!inp.value.trim()) { inp.focus(); return; }
+      if (addBijz(S.selMon || thisMonday(), inp.value, sel.hidden ? "" : sel.value)) { inp.value = ""; sel.value = ""; inp.focus(); }
     });
     $("#g-add").addEventListener("click", newGoal);
     $("#note-form").addEventListener("submit", function (e) {
